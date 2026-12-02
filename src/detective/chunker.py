@@ -8,16 +8,8 @@ from dataclasses import dataclass
 from tokenizers import Tokenizer
 
 from detective.config import MAX_SEQ_LENGTH
+from detective.formats import FormatSpec, extract_prose
 
-# Matches fenced code blocks so we don't score raw code as prose by default
-_FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
-_INLINE_CODE_RE = re.compile(r"`([^`]+)`")
-_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
-_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]+\)")
-_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+", re.MULTILINE)
-_EMPHASIS_RE = re.compile(r"(\*\*|__|\*|_)(.*?)\1")
-_BLOCKQUOTE_RE = re.compile(r"^\s*>\s?", re.MULTILINE)
-_LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+", re.MULTILINE)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -31,19 +23,6 @@ class TextChunk:
     word_count: int
     start_line: int
     end_line: int
-
-
-def strip_markdown(text: str) -> str:
-    """Strip common Markdown formatting while keeping readable prose and original line numbers."""
-    cleaned = _FENCED_CODE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-    cleaned = _IMAGE_RE.sub(r"\1", cleaned)
-    cleaned = _LINK_RE.sub(r"\1", cleaned)
-    cleaned = _INLINE_CODE_RE.sub(r"\1", cleaned)
-    cleaned = _HEADING_RE.sub("", cleaned)
-    cleaned = _BLOCKQUOTE_RE.sub("", cleaned)
-    cleaned = _LIST_MARKER_RE.sub("", cleaned)
-    cleaned = _EMPHASIS_RE.sub(r"\2", cleaned)
-    return cleaned
 
 
 def _split_paragraphs_with_lines(text: str) -> list[tuple[str, int, int]]:
@@ -77,7 +56,6 @@ def _split_oversized_text(
     end_line: int,
 ) -> list[tuple[str, int, int, int]]:
     """Split a paragraph exceeding max_tokens along sentence boundaries."""
-    # Reserve 2 tokens for [CLS] and [SEP]
     budget = max_tokens - 2
     sentences = _SENTENCE_SPLIT_RE.split(text)
 
@@ -99,7 +77,6 @@ def _split_oversized_text(
                 chunks.append((joined, joined_len, start_line, end_line))
                 current_sents = [sent]
             else:
-                # Single sentence longer than budget — hard-truncate on tokens
                 enc = tokenizer.encode(sent, add_special_tokens=False)
                 for offset in range(0, len(enc.ids), budget):
                     sub_ids = enc.ids[offset : offset + budget]
@@ -121,11 +98,11 @@ def build_chunks(
     tokenizer: Tokenizer,
     *,
     max_tokens: int = MAX_SEQ_LENGTH,
-    clean_markdown: bool = False,
+    fmt: FormatSpec | None = None,
     min_words: int = 8,
 ) -> list[TextChunk]:
     """Split input text into paragraph-aligned chunks within max_tokens."""
-    processed = strip_markdown(text) if clean_markdown else text
+    processed = extract_prose(text, fmt)
     raw_paragraphs = _split_paragraphs_with_lines(processed)
 
     chunks: list[TextChunk] = []
@@ -169,10 +146,10 @@ def build_document_windows(
     tokenizer: Tokenizer,
     *,
     max_tokens: int = MAX_SEQ_LENGTH,
-    clean_markdown: bool = False,
+    fmt: FormatSpec | None = None,
 ) -> list[str]:
     """Build full-document windows (single window if <= max_tokens, else packed paragraph windows)."""
-    processed = strip_markdown(text) if clean_markdown else text
+    processed = extract_prose(text, fmt)
     stripped = processed.strip()
     if not stripped:
         return []
@@ -181,12 +158,11 @@ def build_document_windows(
     if tok_len <= max_tokens:
         return [stripped]
 
-    # Pack paragraphs greedily into <= max_tokens windows so long documents aren't truncated
     chunks = build_chunks(
         text,
         tokenizer,
         max_tokens=max_tokens,
-        clean_markdown=clean_markdown,
+        fmt=fmt,
         min_words=1,
     )
     windows: list[str] = []

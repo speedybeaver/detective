@@ -17,6 +17,7 @@ from detective.config import (
     get_model_path,
     get_tokenizer_path,
 )
+from detective.formats import FormatSpec, extract_prose
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,7 @@ class AIDetector:
         text: str,
         *,
         threshold: float = DEFAULT_THRESHOLD,
-        clean_markdown: bool = False,
+        fmt: FormatSpec | None = None,
         include_paragraphs: bool = True,
         min_paragraph_words: int = 8,
     ) -> DocumentReport:
@@ -103,7 +104,7 @@ class AIDetector:
             text,
             self.tokenizer,
             max_tokens=MAX_SEQ_LENGTH,
-            clean_markdown=clean_markdown,
+            fmt=fmt,
         )
         if not windows:
             return DocumentReport(
@@ -134,7 +135,7 @@ class AIDetector:
                 text,
                 self.tokenizer,
                 max_tokens=MAX_SEQ_LENGTH,
-                clean_markdown=clean_markdown,
+                fmt=fmt,
                 min_words=min_paragraph_words,
             )
             # If there is only 1 chunk and 1 window, reuse the overall score to avoid duplicate inference
@@ -157,11 +158,12 @@ class AIDetector:
                         )
                     )
 
+        prose_words = len(extract_prose(text, fmt).split())
         return DocumentReport(
             overall_probability=overall_prob,
             is_ai=overall_prob >= threshold,
             threshold=threshold,
-            total_words=len(text.split()),
+            total_words=prose_words,
             total_tokens=total_tokens,
             window_count=len(windows),
             chunks=chunk_scores,

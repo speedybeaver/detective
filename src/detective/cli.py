@@ -15,6 +15,7 @@ from rich.text import Text
 
 from detective import __version__
 from detective.config import DEFAULT_THRESHOLD, get_cache_dir
+from detective.formats import FormatSpec, detect_format, get_format, list_formats
 from detective.model import AIDetector, DocumentReport
 
 console = Console()
@@ -40,9 +41,15 @@ def _verdict_label(prob: float, threshold: float) -> str:
     return "AI-GENERATED" if prob >= threshold else "HUMAN"
 
 
-def _report_to_dict(source: str, report: DocumentReport, elapsed_ms: float) -> dict:
+def _report_to_dict(
+    source: str,
+    report: DocumentReport,
+    elapsed_ms: float,
+    fmt_name: str,
+) -> dict:
     return {
         "source": source,
+        "format": fmt_name,
         "overall_probability": round(report.overall_probability, 4),
         "verdict": "ai" if report.is_ai else "human",
         "threshold": report.threshold,
@@ -70,6 +77,7 @@ def _render_report(
     report: DocumentReport,
     elapsed_ms: float,
     *,
+    fmt_name: str,
     show_paragraphs: bool = True,
     flagged_only: bool = False,
 ) -> None:
@@ -83,7 +91,7 @@ def _render_report(
     header.append(_bar(report.overall_probability), style=style)
     header.append(
         f"\n{report.total_words} words · {report.total_tokens} tokens"
-        f" · {report.window_count} window(s) · {elapsed_ms:.0f} ms",
+        f" · {report.window_count} window(s) · {fmt_name} · {elapsed_ms:.0f} ms",
         style="dim",
     )
 
@@ -126,6 +134,7 @@ def _render_report(
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    format_names = [f.name for f in list_formats()]
     parser = argparse.ArgumentParser(
         prog="detective",
         description="Lightweight local AI text detector using desklib/ai-text-detector-v1.01 (ONNX).",
@@ -140,6 +149,24 @@ def _build_parser() -> argparse.ArgumentParser:
         "--watch",
         action="store_true",
         help="Watch a single file and re-score live on every save.",
+    )
+    parser.add_argument(
+        "-r",
+        "--raw",
+        action="store_true",
+        help="Disable format-aware syntax stripping and score the raw file verbatim.",
+    )
+    parser.add_argument(
+        "-f",
+        "--format",
+        choices=format_names,
+        default=None,
+        help=f"Force a specific format extractor (auto-detected by extension by default). Available: {', '.join(format_names)}.",
+    )
+    parser.add_argument(
+        "--list-formats",
+        action="store_true",
+        help="List all supported file formats and their extensions, then exit.",
     )
     parser.add_argument(
         "-t",
@@ -157,11 +184,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "--flagged-only",
         action="store_true",
         help="Only list paragraphs at or above the threshold.",
-    )
-    parser.add_argument(
-        "--markdown",
-        action="store_true",
-        help="Strip Markdown syntax and fenced code blocks before scoring.",
     )
     parser.add_argument(
         "--min-words",
@@ -208,8 +230,17 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _is_markdown_file(path: Path) -> bool:
-    return path.suffix.lower() in {".md", ".markdown", ".mdx"}
+def _resolve_format(path: Path | None, args: argparse.Namespace) -> tuple[FormatSpec | None, str]:
+    if args.raw:
+        return None, "raw"
+    if args.format:
+        spec = get_format(args.format)
+        return spec, (spec.name if spec else "raw")
+    if path is not None:
+        spec = detect_format(path)
+        if spec is not None:
+            return spec, spec.name
+    return None, "plain"
 
 
 def _run_once(
@@ -218,14 +249,14 @@ def _run_once(
     text: str,
     args: argparse.Namespace,
     *,
-    auto_markdown: bool = False,
+    path: Path | None = None,
 ) -> dict:
-    clean_md = args.markdown or auto_markdown
+    fmt, fmt_name = _resolve_format(path, args)
     t0 = time.perf_counter()
     report = detector.analyze(
         text,
         threshold=args.threshold,
-        clean_markdown=clean_md,
+        fmt=fmt,
         include_paragraphs=not args.no_paragraphs,
         min_paragraph_words=args.min_words,
     )
@@ -235,15 +266,26 @@ def _run_once(
             source,
             report,
             elapsed_ms,
+            fmt_name=fmt_name,
             show_paragraphs=not args.no_paragraphs,
             flagged_only=args.flagged_only,
         )
-    return _report_to_dict(source, report, elapsed_ms)
+    return _report_to_dict(source, report, elapsed_ms, fmt_name)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+
+    if args.list_formats:
+        table = Table(title="Supported File Formats", box=None)
+        table.add_column("Format", style="bold cyan")
+        table.add_column("Extensions", style="green")
+        table.add_column("Description")
+        for spec in list_formats():
+            table.add_row(spec.name, ", ".join(spec.extensions), spec.description)
+        console.print(table)
+        return 0
 
     if args.export:
         from detective.export import export_model
@@ -278,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         from watchfiles import watch
 
         console.clear()
-        _run_once(detector, str(target.name), target.read_text(encoding="utf-8"), args, auto_markdown=_is_markdown_file(target))
+        _run_once(detector, str(target.name), target.read_text(encoding="utf-8"), args, path=target)
         console.print(f"\n[dim]Watching {target} — save file to re-score (Ctrl+C to stop)...[/dim]")
         try:
             for _ in watch(target):
@@ -290,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
                     str(target.name),
                     target.read_text(encoding="utf-8"),
                     args,
-                    auto_markdown=_is_markdown_file(target),
+                    path=target,
                 )
                 console.print(f"\n[dim]Watching {target} — save file to re-score (Ctrl+C to stop)...[/dim]")
         except KeyboardInterrupt:
@@ -322,15 +364,7 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 1
             continue
         text = path.read_text(encoding="utf-8")
-        results.append(
-            _run_once(
-                detector,
-                str(path),
-                text,
-                args,
-                auto_markdown=_is_markdown_file(path),
-            )
-        )
+        results.append(_run_once(detector, str(path), text, args, path=path))
 
     if args.as_json:
         payload = results[0] if len(results) == 1 else results
