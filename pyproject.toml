@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "detective"
+version = "0.1.0"
+description = "Lightweight local CLI AI text detector powered by desklib/ai-text-detector-v1.01 via ONNX Runtime."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "onnxruntime>=1.19",
+    "rich>=13.7",
+    "tokenizers>=0.19",
+    "watchfiles>=0.24",
+]
+
+[project.optional-dependencies]
+export = [
+    "torch>=2.3",
+    "transformers>=4.44",
+    "onnx>=1.16",
+    "onnxscript>=0.1",
+    "onnxconverter-common>=1.14",
+    "sentencepiece>=0.2",
+    "protobuf>=4.25",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+detect-llm = "detective.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/detective"]
