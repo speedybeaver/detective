@@ -32,7 +32,7 @@ dev = [
 ]
 
 [project.scripts]
-detect-llm = "detective.cli:main"
+detective = "detective.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/detective"]

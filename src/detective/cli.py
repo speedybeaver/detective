@@ -1,4 +1,4 @@
-"""Command-line interface for detective (`detect-llm`)."""
+"""Command-line interface for detective."""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def _render_report(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="detect-llm",
+        prog="detective",
         description="Lightweight local AI text detector using desklib/ai-text-detector-v1.01 (ONNX).",
     )
     parser.add_argument(

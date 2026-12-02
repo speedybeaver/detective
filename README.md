@@ -1,4 +1,4 @@
-# detective (`detect-llm`)
+# detective
 
 Lightweight local CLI AI text detector powered by [`desklib/ai-text-detector-v1.01`](https://huggingface.co/desklib/ai-text-detector-v1.01) running via **ONNX Runtime** (no PyTorch required at runtime).
 
@@ -8,7 +8,7 @@ Lightweight local CLI AI text detector powered by [`desklib/ai-text-detector-v1.
 - **Paragraph-level breakdown:** Scores the whole document (handling >768-token files without truncation) *and* shows per-paragraph AI probability with line numbers so you can see exactly which sections trigger the detector.
 - **Live `--watch` mode:** Keep the model warm in memory and re-score automatically every time you save a draft.
 - **Markdown-aware:** Automatically strips Markdown syntax and fenced code blocks for `.md` files (or pass `--markdown` for stdin).
-- **Scriptable:** Supports `stdin` (`pbpaste | detect-llm`) and `--json` output.
+- **Scriptable:** Supports `stdin` (`pbpaste | detective`) and `--json` output.
 
 ## Setup
 
@@ -20,34 +20,34 @@ Export `desklib/ai-text-detector-v1.01` from Hugging Face to `~/.cache/detective
 
 ```bash
 uv sync --python 3.12 --extra export
-uv run detect-llm --export
+uv run detective --export
 ```
 
-### 2. Install `detect-llm` globally (lightweight runtime only)
+### 2. Install `detective` globally (lightweight runtime only)
 
 ```bash
 uv tool install --python 3.12 --editable .
 ```
 
-Now `detect-llm` is available anywhere on your `PATH` without PyTorch or `transformers`.
+Now `detective` is available anywhere on your `PATH` without PyTorch or `transformers`.
 
 ## Usage
 
 ```bash
 # Score a file (overall + per-paragraph breakdown)
-detect-llm draft.md
+detective draft.md
 
 # Watch a file and re-score live on every save
-detect-llm --watch draft.md
+detective --watch draft.md
 
 # Score clipboard or piped text
-pbpaste | detect-llm
+pbpaste | detective
 
 # Only show paragraphs above the threshold
-detect-llm --flagged-only draft.md
+detective --flagged-only draft.md
 
 # Machine-readable JSON output
-detect-llm --json draft.md
+detective --json draft.md
 ```
 
 ### Options

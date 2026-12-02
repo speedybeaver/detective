@@ -68,7 +68,7 @@ def export_model(
         raise RuntimeError(
             "Export dependencies are not installed. Run:\n"
             "  uv sync --extra export\n"
-            "  uv run detect-llm --export"
+            "  uv run detective --export"
         ) from exc
 
     class DesklibAIDetectionModel(nn.Module):

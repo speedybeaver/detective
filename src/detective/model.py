@@ -59,7 +59,7 @@ class AIDetector:
             raise FileNotFoundError(
                 f"Model artifacts not found in {self.cache_dir}.\n"
                 f"Run one-time export first:\n"
-                f"  detect-llm --export"
+                f"  detective --export"
             )
 
         self.tokenizer = Tokenizer.from_file(str(self.tokenizer_path))
